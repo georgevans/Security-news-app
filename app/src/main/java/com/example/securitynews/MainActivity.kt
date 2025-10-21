@@ -146,7 +146,7 @@ fun AppFooter() {
             .padding(8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        Button(onClick = { print("Clicked Home") }) { Text("News") }
+        Button(onClick = { /* News action */ }) { Text("News") }
         Button(onClick = { /* Alerts action */ }) { Text("Alerts") }
         Button(onClick = { /* Settings action */ }) { Text("Settings") }
     }
