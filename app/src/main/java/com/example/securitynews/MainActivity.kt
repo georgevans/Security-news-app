@@ -198,23 +198,44 @@ fun HomeScreen(apiKey: String, defaultQuery: String, onArticleClick: (Article) -
 
 @Composable
 fun DetailScreen(title: String, description: String) {
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = { AppFooter() } // keeps the footer pinned
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .fillMaxSize()
+                .background(Color.Black)
         ) {
-            AppHeader(appName = "Article Detail", date = LocalDate.now().toString())
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
-            Spacer(modifier = Modifier.height(16.dp))
-            AppFooter()
+            AppHeader(
+                appName = "Article Detail",
+                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+            )
+
+            // Scroll only the content area
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp)
+                    .weight(1f, fill = true) // take up remaining space
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.LightGray
+                )
+            }
         }
     }
 }
+
 
 @Preview(showBackground = true)
 @Composable
