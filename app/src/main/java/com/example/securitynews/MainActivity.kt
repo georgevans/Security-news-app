@@ -1,7 +1,6 @@
 package com.example.securitynews
 
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -11,17 +10,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
-import androidx.navigation.compose.*
-import androidx.navigation.navArgument
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
@@ -30,21 +33,20 @@ import io.ktor.client.request.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import com.example.securitynews.ui.theme.SecurityNewsTheme
-import android.net.Uri
 
 // ---------- Data Models ----------
-
 data class Story(val header: String, val body: String)
-
-@Serializable
-data class NewsResponse(val results: List<Article>? = null)
 
 @Serializable
 data class Article(val title: String? = null, val description: String? = null)
 
-// ---------- Ktor HTTP Client ----------
+@Serializable
+data class NewsResponse(val results: List<Article>? = null)
 
+// ---------- Ktor HTTP Client ----------
 val client = HttpClient(CIO) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true })
@@ -62,16 +64,14 @@ suspend fun fetchNews(apiKey: String, query: String): List<Article> {
 }
 
 // ---------- Main Activity ----------
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
         val apiKey = BuildConfig.NEWS_API_KEY
         val defaultQuery = "Cybersecurity"
-        Log.d("API_KEY_CHECK", "API Key = ${BuildConfig.NEWS_API_KEY}")
+        Log.d("API_KEY_CHECK", "API Key = $apiKey")
 
         setContent {
             val navController = rememberNavController()
@@ -81,11 +81,7 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         apiKey = apiKey,
                         defaultQuery = defaultQuery,
-                        onArticleClick = { article ->
-                            navController.navigate(
-                                "details/${Uri.encode(article.title ?: "")}/${Uri.encode(article.description ?: "")}"
-                            )
-                        }
+                        navController = navController
                     )
                 }
 
@@ -98,15 +94,14 @@ class MainActivity : ComponentActivity() {
                 ) { backStackEntry ->
                     val title = backStackEntry.arguments?.getString("title") ?: ""
                     val description = backStackEntry.arguments?.getString("description") ?: ""
-                    DetailScreen(title = title, description = description)
+                    DetailScreen(title = title, description = description, navController = navController)
                 }
             }
         }
     }
 }
 
-// ---------- Composables ----------
-
+// ---------- UI Components ----------
 @Composable
 fun AppHeader(appName: String, date: String) {
     Column(
@@ -121,7 +116,7 @@ fun AppHeader(appName: String, date: String) {
 }
 
 @Composable
-fun AppFooter() {
+fun AppFooter(navController: NavHostController? = null, onRefreshNews: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,9 +124,16 @@ fun AppFooter() {
             .padding(8.dp),
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        Button(onClick = { /* TODO */ }) { Text("News") }
-        Button(onClick = { /* TODO */ }) { Text("Alerts") }
-        Button(onClick = { /* TODO */ }) { Text("Settings") }
+        Button(onClick = {
+            navController?.navigate("home") {
+                popUpTo("home") { inclusive = true }
+            }
+            onRefreshNews?.invoke()
+        }) {
+            Text("Home")
+        }
+        Button(onClick = { /* Alerts */ }) { Text("Alerts") }
+        Button(onClick = { /* Settings */ }) { Text("Settings") }
     }
 }
 
@@ -168,82 +170,78 @@ fun Timeline(stories: List<Story>, onArticleClick: (Story) -> Unit) {
     }
 }
 
+// ---------- Home Screen (fixed bottom bar) ----------
 @Composable
-fun HomeScreen(apiKey: String, defaultQuery: String, onArticleClick: (Article) -> Unit) {
+fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController) {
     var stories by remember { mutableStateOf<List<Story>>(emptyList()) }
+    var refreshTrigger by remember { mutableStateOf(0) }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshTrigger) {
         val articles = fetchNews(apiKey, defaultQuery)
         stories = articles.map {
-            Story(
-                header = it.title ?: "No title",
-                body = it.description ?: "No description"
-            )
+            Story(header = it.title ?: "No title", body = it.description ?: "No description")
         }
     }
 
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            AppFooter(
+                navController = navController,
+                onRefreshNews = { refreshTrigger++ }
+            )
+        }
+    ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             AppHeader(appName = "Today's Security News", date = currentDate)
-            Timeline(stories = stories) { story ->
-                onArticleClick(
-                    Article(title = story.header, description = story.body)
-                )
+            if (stories.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else {
+                Timeline(stories = stories) { story ->
+                    navController.navigate(
+                        "details/${Uri.encode(story.header)}/${Uri.encode(story.body)}"
+                    )
+                }
             }
-            AppFooter()
         }
     }
 }
 
+// ---------- Detail Screen (footer fixed too) ----------
 @Composable
-fun DetailScreen(title: String, description: String) {
+fun DetailScreen(title: String, description: String, navController: NavHostController) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        bottomBar = { AppFooter() } // keeps the footer pinned
+        bottomBar = { AppFooter(navController = navController) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
-                .padding(innerPadding)
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
                 .background(Color.Black)
+                .padding(16.dp)
         ) {
             AppHeader(
                 appName = "Article Detail",
                 date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
             )
-
-            // Scroll only the content area
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
-                    .weight(1f, fill = true) // take up remaining space
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.LightGray
-                )
-            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
         }
     }
 }
 
-
+// ---------- Preview ----------
 @Preview(showBackground = true)
 @Composable
 fun StoryBlockPreview() {
     SecurityNewsTheme {
-        StoryBlock(
-            story = Story("Sample Header", "This is a sample news story."),
-            onClick = {}
-        )
+        StoryBlock(story = Story("Sample Header", "This is a sample news story."), onClick = {})
     }
 }
