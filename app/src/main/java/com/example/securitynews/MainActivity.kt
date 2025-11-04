@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -85,6 +86,12 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                composable("setting") {
+                    SettingScreen(
+                        navController = navController
+                    )
+                }
+
                 composable(
                     "details/{title}/{description}",
                     arguments = listOf(
@@ -133,7 +140,14 @@ fun AppFooter(navController: NavHostController? = null, onRefreshNews: (() -> Un
             Text("Home")
         }
         Button(onClick = { /* Alerts */ }) { Text("Alerts") }
-        Button(onClick = { /* Settings */ }) { Text("Settings") }
+        Button(onClick = {
+            navController?.navigate("setting") {
+                popUpTo("setting") { inclusive = true }
+            }
+            onRefreshNews?.invoke()
+        }) {
+            Text("Settings")
+        }
     }
 }
 
@@ -166,6 +180,31 @@ fun Timeline(stories: List<Story>, onArticleClick: (Story) -> Unit) {
         stories.forEach { story ->
             StoryBlock(story = story, onClick = { onArticleClick(story) })
             Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+// ---------- Setting Screen (fixed bottom bar) ---------
+@Composable
+fun SettingScreen(navController: NavHostController) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = {
+            AppFooter(
+                navController = navController
+            )
+        }
+    ) { innerPadding ->
+        Column(modifier = Modifier.padding(innerPadding)) {
+            Column (
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color.DarkGray)
+                    .padding(16.dp)
+            ) {
+                Text(text = "Setting", color = Color.White)
+            }
+
         }
     }
 }
