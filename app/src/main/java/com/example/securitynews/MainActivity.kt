@@ -54,11 +54,13 @@ val client = HttpClient(CIO) {
     }
 }
 
-suspend fun fetchNews(apiKey: String, query: String): List<Article> {
+suspend fun fetchNews(apiKey: String, query: String, language: String): List<Article> {
     val response: NewsResponse = client.get("https://newsdata.io/api/1/latest") {
         parameter("apikey", apiKey)
         parameter("q", query)
         parameter("size", 10)
+        parameter("language", language)
+
     }.body()
 
     return response.results ?: emptyList()
@@ -72,7 +74,8 @@ class MainActivity : ComponentActivity() {
 
         val apiKey = BuildConfig.NEWS_API_KEY
         val defaultQuery = "Cybersecurity"
-        Log.d("API_KEY_CHECK", "API Key = $apiKey")
+        val language = "en"
+        Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = $language QUERYTERM = $defaultQuery")
 
         setContent {
             val navController = rememberNavController()
@@ -82,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(
                         apiKey = apiKey,
                         defaultQuery = defaultQuery,
+                        language = language,
                         navController = navController
                     )
                 }
@@ -211,13 +215,13 @@ fun SettingScreen(navController: NavHostController) {
 
 // ---------- Home Screen (fixed bottom bar) ----------
 @Composable
-fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController) {
+fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController, language: String) {
     var stories by remember { mutableStateOf<List<Story>>(emptyList()) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
 
     LaunchedEffect(refreshTrigger) {
-        val articles = fetchNews(apiKey, defaultQuery)
+        val articles = fetchNews(apiKey, defaultQuery, language)
         stories = articles.map {
             Story(header = it.title ?: "No title", body = it.description ?: "No description")
         }
