@@ -54,10 +54,12 @@ val client = HttpClient(CIO) {
     }
 }
 
-suspend fun fetchNews(apiKey: String, query: String, language: String): List<Article> {
+suspend fun fetchNews(apiKey: String, query: String, language: String, category: String, sort: String): List<Article> {
     val response: NewsResponse = client.get("https://newsdata.io/api/1/latest") {
         parameter("apikey", apiKey)
         parameter("q", query)
+        parameter("category", category)
+        parameter("sort", sort)
         parameter("size", 10)
         parameter("language", language)
 
@@ -71,11 +73,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
         val apiKey = BuildConfig.NEWS_API_KEY
         val defaultQuery = "Cybersecurity"
         val language = "en"
-        Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = $language QUERYTERM = $defaultQuery")
+        val category = "technology,crime,science"
+        val sort = "relevancy"
+
+        Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = $language QUERYTERM = $defaultQuery CATEGORY = $category SORT = $sort")
 
         setContent {
             val navController = rememberNavController()
@@ -86,6 +90,8 @@ class MainActivity : ComponentActivity() {
                         apiKey = apiKey,
                         defaultQuery = defaultQuery,
                         language = language,
+                        category = category,
+                        sort = sort,
                         navController = navController
                     )
                 }
@@ -215,13 +221,13 @@ fun SettingScreen(navController: NavHostController) {
 
 // ---------- Home Screen (fixed bottom bar) ----------
 @Composable
-fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController, language: String) {
+fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController, language: String, category: String, sort: String) {
     var stories by remember { mutableStateOf<List<Story>>(emptyList()) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
 
     LaunchedEffect(refreshTrigger) {
-        val articles = fetchNews(apiKey, defaultQuery, language)
+        val articles = fetchNews(apiKey, defaultQuery, language, category, sort)
         stories = articles.map {
             Story(header = it.title ?: "No title", body = it.description ?: "No description")
         }
