@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,8 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -129,7 +134,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 composable("setting") {
-                    SettingScreen(navController = navController)
+                    SettingsScreen(navController = navController)
                 }
 
                 composable(
@@ -227,20 +232,122 @@ fun Timeline(stories: List<Story>, onArticleClick: (Story) -> Unit) {
 }
 
 // ---------- Setting Screen ----------
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingScreen(navController: NavHostController) {
+fun SettingsScreen(navController: NavHostController) {
+    var categoryInput by remember { mutableStateOf("") }
+    var favoriteCategories by remember { mutableStateOf(mutableListOf("Cybersecurity")) }
+
+    var numPages by remember { mutableStateOf(10f) }
+    var sortOption by remember { mutableStateOf("relevancy") }
+    var languageOption by remember { mutableStateOf("en") }
+    var fullContent by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        bottomBar = { AppFooter(navController = navController) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Settings", color = Color.White) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = Color.DarkGray
+                )
+            )
+        }
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color.DarkGray)
-                    .padding(16.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
+                .padding(16.dp)
+        ) {
+            Text("Favourite Categories", fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = categoryInput,
+                onValueChange = { categoryInput = it },
+                placeholder = { Text("Enter category") },
+                keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (categoryInput.isNotBlank() && !favoriteCategories.contains(categoryInput)) {
+                        favoriteCategories.add(categoryInput.trim())
+                        categoryInput = ""
+                    }
+                }),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = Modifier.padding(start = 8.dp)) {
+                favoriteCategories.forEach { cat ->
+                    Text(
+                        text = cat,
+                        modifier = Modifier
+                            .clickable { favoriteCategories.remove(cat) }
+                            .padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (favoriteCategories.isNotEmpty()) {
+                    Text("Click a category to remove it", fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text("Number of pages loaded on open: ${numPages.toInt()}", fontWeight = FontWeight.Bold)
+            Slider(
+                value = numPages,
+                onValueChange = { numPages = it },
+                valueRange = 1f..25f,
+                steps = 24
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text("Sort by:", fontWeight = FontWeight.Bold)
+            val sortOptions = listOf("relevancy", "publish date (ascending)", "source")
+            sortOptions.forEach { option ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { sortOption = option }
+                        .padding(vertical = 4.dp)
+                ) {
+                    RadioButton(
+                        selected = sortOption == option,
+                        onClick = { sortOption = option }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(option)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text("Select language:", fontWeight = FontWeight.Bold)
+            val languageOptions = listOf("fr", "en", "zh", "nl", "de", "it", "pl", "es")
+            languageOptions.forEach { lang ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { languageOption = lang }
+                        .padding(vertical = 4.dp)
+                ) {
+                    RadioButton(
+                        selected = languageOption == lang,
+                        onClick = { languageOption = lang }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(lang)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = "Settings", color = Color.White)
+                Text("Full content articles", fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(16.dp))
+                Switch(checked = fullContent, onCheckedChange = { fullContent = it })
             }
         }
     }
@@ -248,7 +355,14 @@ fun SettingScreen(navController: NavHostController) {
 
 // ---------- Home Screen ----------
 @Composable
-fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostController, language: String, category: String, sort: String) {
+fun HomeScreen(
+    apiKey: String,
+    defaultQuery: String,
+    language: String,
+    category: String,
+    sort: String,
+    navController: NavHostController
+) {
     var stories by remember { mutableStateOf<List<Story>>(emptyList()) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
@@ -290,7 +404,13 @@ fun HomeScreen(apiKey: String, defaultQuery: String, navController: NavHostContr
 
 // ---------- Detail Screen ----------
 @Composable
-fun DetailScreen(title: String, description: String, pubDate: String?, link: String?, navController: NavHostController) {
+fun DetailScreen(
+    title: String,
+    description: String,
+    pubDate: String?,
+    link: String?,
+    navController: NavHostController
+) {
     val context = LocalContext.current
 
     Scaffold(
@@ -305,7 +425,10 @@ fun DetailScreen(title: String, description: String, pubDate: String?, link: Str
                 .background(Color.Black)
                 .padding(16.dp)
         ) {
-            AppHeader(appName = "Article Details", date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy")))
+            AppHeader(
+                appName = "Article Details",
+                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+            )
             Spacer(modifier = Modifier.height(16.dp))
             Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
             Spacer(modifier = Modifier.height(8.dp))
