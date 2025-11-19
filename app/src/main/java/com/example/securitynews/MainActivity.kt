@@ -17,12 +17,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +46,6 @@ import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-// ---------- Data Models ----------
 data class Story(
     val header: String,
     val body: String,
@@ -69,72 +71,99 @@ data class NewsResponse(
     val results: List<Article>? = null
 )
 
-// ---------- Ktor HTTP Client ----------
+data class AppSettings(
+    val favoriteCategories: List<String> = listOf("Cybersecurity"),
+    val numPages: Int = 10,
+    val sortOption: String = "relevancy",
+    val languageOption: String = "en"
+)
+
+sealed class NewsResult {
+    data class Success(val articles: List<Article>) : NewsResult()
+    data class Error(val message: String) : NewsResult()
+}
+
 val client = HttpClient(CIO) {
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true })
     }
 }
 
-suspend fun fetchNews(apiKey: String, query: String, language: String, category: String, sort: String): List<Article> {
-    val fullUrl =
-        "https://newsdata.io/api/1/latest?apikey=$apiKey&q=$query&category=$category&sort=$sort&size=10&language=$language&removeduplicate=1"
+suspend fun fetchNews(
+    apiKey: String,
+    query: String,
+    language: String,
+    category: String,
+    sort: String,
+    size: Int
+): NewsResult {
+    return try {
+        val fullUrl =
+            "https://newsdata.io/api/1/latest?apikey=$apiKey&q=$query&category=$category&sort=$sort&size=$size&language=$language&removeduplicate=1"
 
-    Log.d("API_REQUEST", "Full request URL: $fullUrl")
+        Log.d("API_REQUEST", "Full request URL: $fullUrl")
 
-    val response: NewsResponse = client.get("https://newsdata.io/api/1/latest") {
-        parameter("apikey", apiKey)
-        parameter("q", query)
-        parameter("category", category)
-        parameter("sort", sort)
-        parameter("size", 10)
-        parameter("language", language)
-        parameter("removeduplicate", 1)
-    }.body()
+        val response: NewsResponse = client.get("https://newsdata.io/api/1/latest") {
+            parameter("apikey", apiKey)
+            parameter("q", query)
+            parameter("category", category)
+            parameter("sort", sort)
+            parameter("size", size)
+            parameter("language", language)
+            parameter("removeduplicate", 1)
+        }.body()
 
-    response.results?.firstOrNull()?.let { first ->
-        Log.d(
-            "FIRST_ARTICLE", """
-            Title: ${first.title ?: "N/A"}
-            Description: ${first.description ?: "N/A"}
-            Link: ${first.link ?: "N/A"}
-        """.trimIndent()
-        )
-    } ?: Log.w("FIRST_ARTICLE", "No articles found!")
+        response.results?.firstOrNull()?.let { first ->
+            Log.d(
+                "FIRST_ARTICLE", """
+                Title: ${first.title ?: "N/A"}
+                Description: ${first.description ?: "N/A"}
+                Link: ${first.link ?: "N/A"}
+            """.trimIndent()
+            )
+        } ?: Log.w("FIRST_ARTICLE", "No articles found!")
 
-    return response.results ?: emptyList()
+        val articles = response.results ?: emptyList()
+        if (articles.isEmpty()) {
+            NewsResult.Error("No news articles found. Try different search terms or settings.")
+        } else {
+            NewsResult.Success(articles)
+        }
+    } catch (e: Exception) {
+        Log.e("API_ERROR", "Error fetching news: ${e.message}", e)
+        NewsResult.Error("Failed to load news: ${e.message ?: "Unknown error occurred"}")
+    }
 }
 
-// ---------- Main Activity ----------
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val apiKey = BuildConfig.NEWS_API_KEY
-        val defaultQuery = "Cybersecurity"
-        val language = "en"
-        val category = "technology,crime,science"
-        val sort = "relevancy"
-
-        Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = $language QUERYTERM = $defaultQuery CATEGORY = $category SORT = $sort")
 
         setContent {
+            var appSettings by remember { mutableStateOf(AppSettings()) }
             val navController = rememberNavController()
+
+            Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = ${appSettings.languageOption} QUERYTERM = ${appSettings.favoriteCategories.firstOrNull() ?: "Cybersecurity"} CATEGORY = technology,crime,science SORT = ${appSettings.sortOption}")
 
             NavHost(navController = navController, startDestination = "home") {
                 composable("home") {
                     HomeScreen(
                         apiKey = apiKey,
-                        defaultQuery = defaultQuery,
-                        language = language,
-                        category = category,
-                        sort = sort,
+                        appSettings = appSettings,
                         navController = navController
                     )
                 }
 
                 composable("setting") {
-                    SettingsScreen(navController = navController)
+                    SettingsScreen(
+                        navController = navController,
+                        currentSettings = appSettings,
+                        onSettingsChanged = { newSettings ->
+                            appSettings = newSettings
+                        }
+                    )
                 }
 
                 composable(
@@ -158,7 +187,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// ---------- UI Components ----------
 @Composable
 fun AppHeader(appName: String, date: String) {
     Column(
@@ -188,7 +216,7 @@ fun AppFooter(navController: NavHostController? = null, onRefreshNews: (() -> Un
             onRefreshNews?.invoke()
         }) { Text("Home") }
 
-        Button(onClick = { /* Alerts */ }) { Text("Alerts") }
+        Button(onClick = { }) { Text("Alerts") }
 
         Button(onClick = {
             navController?.navigate("setting") {
@@ -231,17 +259,32 @@ fun Timeline(stories: List<Story>, onArticleClick: (Story) -> Unit) {
     }
 }
 
-// ---------- Setting Screen ----------
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavHostController) {
+fun SettingsScreen(
+    navController: NavHostController,
+    currentSettings: AppSettings,
+    onSettingsChanged: (AppSettings) -> Unit
+) {
     var categoryInput by remember { mutableStateOf("") }
-    var favoriteCategories by remember { mutableStateOf(mutableListOf("Cybersecurity")) }
+    var favoriteCategories by remember { mutableStateOf(currentSettings.favoriteCategories.toMutableList()) }
 
-    var numPages by remember { mutableStateOf(10f) }
-    var sortOption by remember { mutableStateOf("relevancy") }
-    var languageOption by remember { mutableStateOf("en") }
-    var fullContent by remember { mutableStateOf(false) }
+    val favoriteList = favoriteCategories.toList()
+
+    var numPages by remember { mutableStateOf(currentSettings.numPages.toFloat()) }
+    var sortOption by remember { mutableStateOf(currentSettings.sortOption) }
+    var languageOption by remember { mutableStateOf(currentSettings.languageOption) }
+
+    LaunchedEffect(favoriteList, numPages, sortOption, languageOption) {
+        onSettingsChanged(
+            AppSettings(
+                favoriteCategories = favoriteList,
+                numPages = numPages.toInt(),
+                sortOption = sortOption,
+                languageOption = languageOption
+            )
+        )
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -269,7 +312,7 @@ fun SettingsScreen(navController: NavHostController) {
                 keyboardOptions = KeyboardOptions.Default.copy(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
                     if (categoryInput.isNotBlank() && !favoriteCategories.contains(categoryInput)) {
-                        favoriteCategories.add(categoryInput.trim())
+                        favoriteCategories = favoriteCategories.toMutableList().apply { add(categoryInput.trim()) }
                         categoryInput = ""
                     }
                 }),
@@ -281,7 +324,9 @@ fun SettingsScreen(navController: NavHostController) {
                     Text(
                         text = cat,
                         modifier = Modifier
-                            .clickable { favoriteCategories.remove(cat) }
+                            .clickable {
+                                favoriteCategories = favoriteCategories.toMutableList().apply { remove(cat) }
+                            }
                             .padding(vertical = 4.dp),
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -302,21 +347,25 @@ fun SettingsScreen(navController: NavHostController) {
             Spacer(modifier = Modifier.height(24.dp))
 
             Text("Sort by:", fontWeight = FontWeight.Bold)
-            val sortOptions = listOf("relevancy", "publish date (ascending)", "source")
-            sortOptions.forEach { option ->
+            val sortOptions = listOf(
+                "relevancy" to "relevancy",
+                "pubdateasc" to "publish date (ascending)",
+                "source" to "source"
+            )
+            sortOptions.forEach { (value, label) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { sortOption = option }
+                        .clickable { sortOption = value }
                         .padding(vertical = 4.dp)
                 ) {
                     RadioButton(
-                        selected = sortOption == option,
-                        onClick = { sortOption = option }
+                        selected = sortOption == value,
+                        onClick = { sortOption = value }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(option)
+                    Text(label)
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
@@ -339,44 +388,64 @@ fun SettingsScreen(navController: NavHostController) {
                     Text(lang)
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Full content articles", fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.width(16.dp))
-                Switch(checked = fullContent, onCheckedChange = { fullContent = it })
-            }
         }
     }
 }
 
-// ---------- Home Screen ----------
 @Composable
 fun HomeScreen(
     apiKey: String,
-    defaultQuery: String,
-    language: String,
-    category: String,
-    sort: String,
+    appSettings: AppSettings,
     navController: NavHostController
 ) {
     var stories by remember { mutableStateOf<List<Story>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableStateOf(0) }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+    val coroutineScope = rememberCoroutineScope()
 
-    LaunchedEffect(refreshTrigger) {
-        val articles = fetchNews(apiKey, defaultQuery, language, category, sort)
-        stories = articles.map {
-            Story(
-                header = it.title ?: "No title",
-                body = it.description ?: "No description",
-                link = it.link,
-                pubDate = it.pubDate
-            )
+    val defaultQuery = if (appSettings.favoriteCategories.isNotEmpty()) {
+        appSettings.favoriteCategories.joinToString(" OR ")
+    } else {
+        "Cybersecurity"
+    }
+
+    val loadNews: () -> Unit = {
+        coroutineScope.launch {
+            isLoading = true
+            errorMessage = null
+
+            when (val result = fetchNews(
+                apiKey = apiKey,
+                query = defaultQuery,
+                language = appSettings.languageOption,
+                category = "technology,crime,science",
+                sort = appSettings.sortOption,
+                size = appSettings.numPages
+            )) {
+                is NewsResult.Success -> {
+                    stories = result.articles.map {
+                        Story(
+                            header = it.title ?: "No title",
+                            body = it.description ?: "No description",
+                            link = it.link,
+                            pubDate = it.pubDate
+                        )
+                    }
+                    isLoading = false
+                }
+                is NewsResult.Error -> {
+                    errorMessage = result.message
+                    stories = emptyList()
+                    isLoading = false
+                }
+            }
         }
+    }
+
+    LaunchedEffect(refreshTrigger, appSettings) {
+        loadNews()
     }
 
     Scaffold(
@@ -387,22 +456,63 @@ fun HomeScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             AppHeader(appName = "Today's Security News", date = currentDate)
-            if (stories.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
+
+            when {
+                isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Color.White)
+                    }
                 }
-            } else {
-                Timeline(stories = stories) { story ->
-                    navController.navigate(
-                        "details/${Uri.encode(story.header)}/${Uri.encode(story.body)}/${Uri.encode(story.pubDate ?: "")}/${Uri.encode(story.link ?: "")}"
-                    )
+                errorMessage != null -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Text(
+                                text = "⚠️ Error Loading News",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text(
+                                text = errorMessage ?: "Unknown error",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.LightGray,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(24.dp))
+                            Button(onClick = { refreshTrigger++ }) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+                stories.isEmpty() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "No news stories available",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+                else -> {
+                    Timeline(stories = stories) { story ->
+                        navController.navigate(
+                            "details/${Uri.encode(story.header)}/${Uri.encode(story.body)}/${Uri.encode(story.pubDate ?: "")}/${Uri.encode(story.link ?: "")}"
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-// ---------- Detail Screen ----------
 @Composable
 fun DetailScreen(
     title: String,
