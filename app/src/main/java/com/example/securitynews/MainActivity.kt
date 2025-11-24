@@ -295,6 +295,9 @@ fun SettingsScreen(
                     containerColor = Color.DarkGray
                 )
             )
+        },
+        bottomBar = {
+            AppFooter(navController = navController)
         }
     ) { innerPadding ->
         Column(
