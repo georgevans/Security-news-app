@@ -1,5 +1,6 @@
 package com.example.securitynews
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -78,6 +79,40 @@ data class AppSettings(
     val languageOption: String = "en"
 )
 
+object SettingsManager {
+    private const val PREFS_NAME = "security_news_prefs"
+    private const val KEY_FAVORITE_CATEGORIES = "favorite_categories"
+    private const val KEY_NUM_PAGES = "num_pages"
+    private const val KEY_SORT_OPTION = "sort_option"
+    private const val KEY_LANGUAGE_OPTION = "language_option"
+
+    fun saveSettings(context: Context, settings: AppSettings) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putStringSet(KEY_FAVORITE_CATEGORIES, settings.favoriteCategories.toSet())
+            putInt(KEY_NUM_PAGES, settings.numPages)
+            putString(KEY_SORT_OPTION, settings.sortOption)
+            putString(KEY_LANGUAGE_OPTION, settings.languageOption)
+            apply()
+        }
+    }
+
+    fun loadSettings(context: Context): AppSettings {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val categories = prefs.getStringSet(KEY_FAVORITE_CATEGORIES, setOf("Cybersecurity"))?.toList() ?: listOf("Cybersecurity")
+        val numPages = prefs.getInt(KEY_NUM_PAGES, 10)
+        val sortOption = prefs.getString(KEY_SORT_OPTION, "relevancy") ?: "relevancy"
+        val languageOption = prefs.getString(KEY_LANGUAGE_OPTION, "en") ?: "en"
+
+        return AppSettings(
+            favoriteCategories = categories,
+            numPages = numPages,
+            sortOption = sortOption,
+            languageOption = languageOption
+        )
+    }
+}
+
 sealed class NewsResult {
     data class Success(val articles: List<Article>) : NewsResult()
     data class Error(val message: String) : NewsResult()
@@ -142,8 +177,12 @@ class MainActivity : ComponentActivity() {
         val apiKey = BuildConfig.NEWS_API_KEY
 
         setContent {
-            var appSettings by remember { mutableStateOf(AppSettings()) }
+            var appSettings by remember { mutableStateOf(SettingsManager.loadSettings(this)) }
             val navController = rememberNavController()
+
+            LaunchedEffect(appSettings) {
+                SettingsManager.saveSettings(this@MainActivity, appSettings)
+            }
 
             Log.d("API_KEY_CHECK", "KEY = $apiKey LANG = ${appSettings.languageOption} QUERYTERM = ${appSettings.favoriteCategories.firstOrNull() ?: "Cybersecurity"} CATEGORY = technology,crime,science SORT = ${appSettings.sortOption}")
 
@@ -186,6 +225,62 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+@Composable
+fun DetailScreen(
+    title: String,
+    description: String,
+    pubDate: String?,
+    link: String?,
+    navController: NavHostController
+) {
+    val context = LocalContext.current
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = { AppFooter(navController = navController) }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
+                .background(Color.Black)
+                .padding(16.dp)
+        ) {
+            AppHeader(
+                appName = "Article Details",
+                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Spacer(modifier = Modifier.height(8.dp))
+            pubDate?.let {
+                Text(
+                    text = "Published: $it",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
+            Spacer(modifier = Modifier.height(24.dp))
+            link?.let {
+                Text(
+                    text = "Click to read full article",
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(it))
+                        context.startActivity(intent)
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(32.dp))
+        }
+    }
+}
+
 
 @Composable
 fun AppHeader(appName: String, date: String) {
@@ -512,61 +607,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun DetailScreen(
-    title: String,
-    description: String,
-    pubDate: String?,
-    link: String?,
-    navController: NavHostController
-) {
-    val context = LocalContext.current
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = { AppFooter(navController = navController) }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding)
-                .background(Color.Black)
-                .padding(16.dp)
-        ) {
-            AppHeader(
-                appName = "Article Details",
-                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Spacer(modifier = Modifier.height(8.dp))
-            pubDate?.let {
-                Text(
-                    text = "Published: $it",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
-            Spacer(modifier = Modifier.height(24.dp))
-            link?.let {
-                Text(
-                    text = "Click to read full article",
-                    color = MaterialTheme.colorScheme.primary,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clickable {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(it))
-                        context.startActivity(intent)
-                    }
-                )
-            }
-            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
