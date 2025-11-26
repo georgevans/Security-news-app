@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +73,28 @@ data class NewsResponse(
     val results: List<Article>? = null
 )
 
+data class RegionFilter(
+    val displayName: String,
+    val countryCode: String
+)
+
+val regionFilters = listOf(
+    RegionFilter("All", ""),
+    RegionFilter("United States", "us"),
+    RegionFilter("United Kingdom", "gb"),
+    RegionFilter("Canada", "ca"),
+    RegionFilter("Australia", "au"),
+    RegionFilter("Germany", "de"),
+    RegionFilter("France", "fr"),
+    RegionFilter("Netherlands", "nl"),
+    RegionFilter("Switzerland", "ch"),
+    RegionFilter("Japan", "jp"),
+    RegionFilter("South Korea", "kr"),
+    RegionFilter("Singapore", "sg"),
+    RegionFilter("India", "in"),
+    RegionFilter("China", "cn")
+)
+
 data class AppSettings(
     val favoriteCategories: List<String> = listOf("Cybersecurity"),
     val numPages: Int = 10,
@@ -130,16 +153,20 @@ suspend fun fetchNews(
     language: String,
     category: String,
     sort: String,
-    size: Int
+    size: Int,
+    country: String = ""
 ): NewsResult {
     return try {
         val fullUrl =
-            "https://newsdata.io/api/1/latest?apikey=$apiKey&q=$query&category=$category&sort=$sort&size=$size&language=$language&removeduplicate=1"
+            "https://newsdata.io/api/1/latest?apikey=$apiKey${if (country.isNotEmpty()) "&country=$country" else "&q=$query"}&category=$category&sort=$sort&size=$size&language=$language&removeduplicate=1"
 
         Log.d("API_REQUEST", "Full request URL: $fullUrl")
 
         val response: NewsResponse = client.get("https://newsdata.io/api/1/latest") {
             parameter("apikey", apiKey)
+            if (country.isNotEmpty()) {
+                parameter("country", country)
+            }
             parameter("q", query)
             parameter("category", category)
             parameter("sort", sort)
@@ -227,62 +254,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun DetailScreen(
-    title: String,
-    description: String,
-    pubDate: String?,
-    link: String?,
-    navController: NavHostController
-) {
-    val context = LocalContext.current
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = { AppFooter(navController = navController) }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding)
-                .background(Color.Black)
-                .padding(16.dp)
-        ) {
-            AppHeader(
-                appName = "Article Details",
-                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Spacer(modifier = Modifier.height(8.dp))
-            pubDate?.let {
-                Text(
-                    text = "Published: $it",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
-            Spacer(modifier = Modifier.height(24.dp))
-            link?.let {
-                Text(
-                    text = "Click to read full article",
-                    color = MaterialTheme.colorScheme.primary,
-                    textDecoration = TextDecoration.Underline,
-                    modifier = Modifier.clickable {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(it))
-                        context.startActivity(intent)
-                    }
-                )
-            }
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-    }
-}
-
-
-@Composable
 fun AppHeader(appName: String, date: String) {
     Column(
         modifier = Modifier
@@ -310,8 +281,6 @@ fun AppFooter(navController: NavHostController? = null, onRefreshNews: (() -> Un
             }
             onRefreshNews?.invoke()
         }) { Text("Home") }
-
-        Button(onClick = { }) { Text("Alerts") }
 
         Button(onClick = {
             navController?.navigate("setting") {
@@ -439,8 +408,8 @@ fun SettingsScreen(
             Slider(
                 value = numPages,
                 onValueChange = { numPages = it },
-                valueRange = 1f..25f,
-                steps = 24
+                valueRange = 1f..10f,
+                steps = 9
             )
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -491,6 +460,36 @@ fun SettingsScreen(
 }
 
 @Composable
+fun RegionFilterCarousel(
+    selectedCountry: String,
+    onCountrySelected: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF2C2C2C))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        regionFilters.forEach { region ->
+            val isSelected = selectedCountry == region.countryCode
+            FilterChip(
+                selected = isSelected,
+                onClick = { onCountrySelected(region.countryCode) },
+                label = { Text(region.displayName) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = Color.White,
+                    containerColor = Color.DarkGray,
+                    labelColor = Color.LightGray
+                )
+            )
+        }
+    }
+}
+
+@Composable
 fun HomeScreen(
     apiKey: String,
     appSettings: AppSettings,
@@ -500,6 +499,7 @@ fun HomeScreen(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var refreshTrigger by remember { mutableStateOf(0) }
+    var selectedCountry by remember { mutableStateOf("") }
     val currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
     val coroutineScope = rememberCoroutineScope()
 
@@ -520,7 +520,8 @@ fun HomeScreen(
                 language = appSettings.languageOption,
                 category = "technology,crime,science",
                 sort = appSettings.sortOption,
-                size = appSettings.numPages
+                size = appSettings.numPages,
+                country = selectedCountry
             )) {
                 is NewsResult.Success -> {
                     stories = result.articles.map {
@@ -546,6 +547,10 @@ fun HomeScreen(
         loadNews()
     }
 
+    LaunchedEffect(selectedCountry) {
+        loadNews()
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
@@ -554,6 +559,10 @@ fun HomeScreen(
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             AppHeader(appName = "Today's Security News", date = currentDate)
+            RegionFilterCarousel(
+                selectedCountry = selectedCountry,
+                onCountrySelected = { selectedCountry = it }
+            )
 
             when {
                 isLoading -> {
@@ -607,6 +616,61 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun DetailScreen(
+        title: String,
+        description: String,
+        pubDate: String?,
+        link: String?,
+        navController: NavHostController
+    ) {
+    val context = LocalContext.current
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        bottomBar = { AppFooter(navController = navController) }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
+                .background(Color.Black)
+                .padding(16.dp)
+        ) {
+            AppHeader(
+                appName = "Article Details",
+                date = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy"))
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Spacer(modifier = Modifier.height(8.dp))
+            pubDate?.let {
+                Text(
+                    text = "Published: $it",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Text(text = description, style = MaterialTheme.typography.bodyLarge, color = Color.LightGray)
+            Spacer(modifier = Modifier.height(24.dp))
+            link?.let {
+                Text(
+                    text = "Click to read full article",
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(it))
+                        context.startActivity(intent)
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
