@@ -21,6 +21,9 @@ This is a kotlin based android app which aggregates news stories based on filter
 ### Home page with Country option selected
 ![img_13.png](images/img_13.png)
 
+### Article view
+![img.png](images/img.png)
+
 ### Settings page default
 ![img_8.png](images/img_8.png)
 
