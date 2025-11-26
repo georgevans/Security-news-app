@@ -408,51 +408,96 @@ fun SettingsScreen(
             Slider(
                 value = numPages,
                 onValueChange = { numPages = it },
-                valueRange = 1f..10f,
-                steps = 9
+                valueRange = 1f..25f,
+                steps = 24
             )
             Spacer(modifier = Modifier.height(24.dp))
 
             Text("Sort by:", fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(8.dp))
             val sortOptions = listOf(
-                "relevancy" to "relevancy",
-                "pubdateasc" to "publish date (ascending)",
-                "source" to "source"
+                "relevancy" to "Relevancy",
+                "pubdateasc" to "Publish Date (Ascending)",
+                "source" to "Source"
             )
-            sortOptions.forEach { (value, label) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+
+            var sortExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded = sortExpanded,
+                onExpandedChange = { sortExpanded = !sortExpanded }
+            ) {
+                OutlinedTextField(
+                    value = sortOptions.find { it.first == sortOption }?.second ?: sortOption,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Select sort option") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = sortExpanded)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { sortOption = value }
-                        .padding(vertical = 4.dp)
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = sortExpanded,
+                    onDismissRequest = { sortExpanded = false }
                 ) {
-                    RadioButton(
-                        selected = sortOption == value,
-                        onClick = { sortOption = value }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(label)
+                    sortOptions.forEach { (value, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                sortOption = value
+                                sortExpanded = false
+                            }
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(24.dp))
 
             Text("Select language:", fontWeight = FontWeight.Bold)
-            val languageOptions = listOf("fr", "en", "zh", "nl", "de", "it", "pl", "es")
-            languageOptions.forEach { lang ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+            Spacer(modifier = Modifier.height(8.dp))
+            val languageOptions = listOf(
+                "fr" to "French",
+                "en" to "English",
+                "zh" to "Chinese",
+                "nl" to "Dutch",
+                "de" to "German",
+                "it" to "Italian",
+                "pl" to "Polish",
+                "es" to "Spanish"
+            )
+
+            var languageExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded = languageExpanded,
+                onExpandedChange = { languageExpanded = !languageExpanded }
+            ) {
+                OutlinedTextField(
+                    value = languageOptions.find { it.first == languageOption }?.second ?: languageOption,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Select language") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageExpanded)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { languageOption = lang }
-                        .padding(vertical = 4.dp)
+                        .menuAnchor()
+                )
+                ExposedDropdownMenu(
+                    expanded = languageExpanded,
+                    onDismissRequest = { languageExpanded = false }
                 ) {
-                    RadioButton(
-                        selected = languageOption == lang,
-                        onClick = { languageOption = lang }
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(lang)
+                    languageOptions.forEach { (code, name) ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = {
+                                languageOption = code
+                                languageExpanded = false
+                            }
+                        )
+                    }
                 }
             }
         }
